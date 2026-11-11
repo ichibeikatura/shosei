@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+
+# shosei: generated files
+.shosei/
+
+# agent work logs
+.zellij-send/
+.claude/settings.local.json
+
+# Python
+__pycache__/

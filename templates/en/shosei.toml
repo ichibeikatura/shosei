@@ -1,0 +1,5 @@
+# A shosei book folder. The folder holding this file is the root of the book.
+title   = "{{title}}"
+subject = [{{subject_toml}}]   # people, places, keywords: the seed of the first collection
+kind    = "essay"              # kind of manuscript (essay / biography / paper ...)
+lang    = "{{lang}}"                 # language of shosei's messages (en / ja)

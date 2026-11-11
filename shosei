@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""shosei — a workbench for writing a book from Japanese sources with an AI.
+
+  shosei init DIR [--title T] [--subject S ...] [--lang en|ja] [--no-git]
+  shosei list                     sources found under library/ (key, scope, lines)
+  shosei find TERM [TERM2 ...]    all terms within a window (default 300 chars)
+  shosei find -z TERM             fuzzy (bigram vote; for OCR damage, old kana)
+  shosei find -r REGEX            regex on the normalized text
+  shosei find @KEY:LINE [-A N]    N lines (default 25) of the original from LINE
+  shosei find @KEY:fN [-A N]      from frame N (the "コマN" heading of a partial source)
+
+Search text is normalized: NFKC, whitespace removed, old kanji forms -> new,
+katakana -> hiragana, ゐゑ -> いえ. 〓 (unreadable in OCR) matches any one character.
+Search output is normalized text. Quote only from @KEY:LINE output.
+
+Standard library only. Run it anywhere inside a book folder (the one with shosei.toml).
+"""
+import argparse, bisect, datetime, os, re, subprocess, sys, unicodedata
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+EXTS = ('.txt', '.md')
+
+MSG = {
+    'en': {
+        'noroot': 'shosei.toml not found here or above. Run `shosei init DIR` first, or use -C DIR.',
+        'exists': 'kept (already there)',
+        'made': 'made',
+        'done': 'Book folder ready: {d}\nNext: open it with your AI agent and read CLAUDE.md. Whole books go to library/full/<key>.txt.',
+        'nosrc': 'No sources yet. Put whole books in library/full/<key>.txt; AI collection goes to library/survey/.',
+        'zero': '0 hits. Try -z (fuzzy), a shorter term, or another spelling.',
+        'cut': '... stopped at {n} (raise with -n)',
+        'nokey': 'unknown key: {k} (see `shosei list`)',
+        'noframe': 'frame {n} not in {k}. Frames held: see the headings of the file.',
+        'dup': 'warning: key {k} is used twice; {p} is listed as {k2}',
+        'partial_note': 'note: {n} partial/snippet source(s) searched. No hit there means "not in the part we hold", not "not in the book".',
+        'scope': {'full': 'full', 'partial': 'partial', 'snippet': 'snippet', 'clip': 'clippings'},
+    },
+    'ja': {
+        'noroot': 'shosei.toml がここにも上のフォルダにもありません。先に `shosei init DIR` を実行するか、-C DIR を付けてください。',
+        'exists': 'そのまま（すでにある）',
+        'made': '作成',
+        'done': '本のフォルダができました: {d}\n次は、このフォルダを AI エージェントで開き、CLAUDE.md を読ませてください。丸ごとの本は library/full/<key>.txt に入れます。',
+        'nosrc': '資料がまだありません。丸ごとの本は library/full/<key>.txt、AI の収集は library/survey/ に入れます。',
+        'zero': '0件。-z（あいまい）か、語を短く／別表記で。',
+        'cut': '…{n} 件で打ち切り（-n で増やす）',
+        'nokey': 'key が見つかりません: {k}（`shosei list` で一覧）',
+        'noframe': '{k} にコマ {n} はありません。持っているコマはファイルの見出しで確かめてください。',
+        'dup': '注意: key {k} が二つあります。{p} は {k2} として扱います',
+        'partial_note': '注: 部分・抜粋だけの資料 {n} 点も引きました。そこで当たらないのは「取った範囲には無い」で、「この本には無い」ではありません。',
+        'scope': {'full': '丸ごと', 'partial': '部分', 'snippet': '抜粋', 'clip': '抜き書き'},
+    },
+}
+
+# old form -> new form pairs (from neko's g.py)
+KYU = (
+    '靑青 營営 舍舎 國国 學学 會会 體体 圖図 團団 當当 將将 從従 來来 爲為 與与 舊旧 實実 '
+    '變変 發発 對対 區区 醫医 圓円 應応 歸帰 氣気 輕軽 經経 繼継 縣県 廣広 黃黄 雜雑 '
+    '處処 稱称 燒焼 條条 狀状 乘乗 淨浄 眞真 愼慎 盡尽 數数 聲声 專専 戰戦 錢銭 總総 '
+    '藏蔵 臟臓 屬属 帶帯 滯滞 臺台 擇択 澤沢 膽胆 團団 彈弾 晝昼 鑄鋳 廳庁 聽聴 鐵鉄 '
+    '轉転 傳伝 黨党 盜盗 燈灯 讀読 獨独 貳弐 惱悩 腦脳 霸覇 廢廃 賣売 麥麦 髮髪 拔抜 '
+    '蠻蛮 祕秘 濱浜 拂払 佛仏 竝並 邊辺 辨弁 瓣弁 辯弁 寶宝 豐豊 沒没 飜翻 萬万 滿満 '
+    '默黙 譯訳 藥薬 豫予 餘余 搖揺 樣様 謠謡 覽覧 亂乱 兩両 獵猟 綠緑 壘塁 淚涙 勵励 '
+    '禮礼 齡齢 戀恋 爐炉 勞労 樓楼 錄録 灣湾 驛駅 圍囲 爲為 壹壱 參参 嶋島 殘残 絲糸 '
+    '齒歯 兒児 辭辞 濕湿 壽寿 收収 獸獣 縱縦 肅粛 敍叙 奬奨 燒焼 證証 讓譲 孃嬢 釀醸 '
+    '觸触 寢寝 愼慎 粹粋 醉酔 隨随 髓髄 攝摂 竊窃 纖繊 雙双 莊荘 裝装 騷騒 增増 憎憎 '
+    '卽即 續続 墮堕 對対 瀧滝 擔担 單単 斷断 癡痴 遲遅 晝昼 蟲虫 廳庁 徵徴 聽聴 敕勅 '
+    '遞逓 點点 顚顛 都都 稻稲 鬪闘 德徳 讀読 屆届 貓猫 惠恵 溪渓 螢蛍 輕軽 藝芸 擊撃 '
+    '缺欠 儉倹 劍剣 險険 圈圏 檢検 權権 獻献 顯顕 驗験 嚴厳 效効 恆恒 鑛鉱 號号 碎砕 '
+    '濟済 劑剤 雜雑 產産 贊賛 蠶蚕 慘惨 絲糸 視視 飼飼 示示 靜静 敎教 靑青 淸清 晴晴 '
+    '精精 請請 卷巻 歡歓 關関 觀観 顏顔 巖巌 僞偽 戲戯 犧犠 舊旧 據拠 擧挙 峽峡 挾挟 '
+    '狹狭 曉暁 區区 驅駆 勳勲 薰薫 徑径 惠恵 揭掲 鷄鶏 雞鶏 藝芸 缺欠 硏研 縣県 儉倹 '
+    '莖茎 假仮 價価 畫画 會会 壞壊 懷懐 繪絵 擴拡 殼殻 覺覚 學学 嶽岳 樂楽 渴渇 卷巻 '
+    '陷陥 寬寛 漢漢 氣気 祈祈 器器 旣既 歸帰 龜亀 僞偽 犧犠 糺糾 舊旧 巨巨 據拠 虛虚 '
+    '峽峡 狹狭 鄕郷 響響 曉暁 勤勤 謹謹 區区 驅駆 勳勲 惠恵 經経 繼継 輕軽 鷄鶏 藝芸 '
+    '擊撃 缺欠 劍剣 圈圏 檢検 權権 獻献 研研 顯顕 驗験 嚴厳 廣広 恆恒 黃黄 國国 黑黒 '
+    '穀穀 碎砕 雜雑 祉祉 視視 兒児 濕湿 實実 社社 者者 煮煮 壽寿 收収 臭臭 從従 澁渋 '
+    '獸獣 縱縦 祝祝 暑暑 署署 緖緒 諸諸 敍叙 將将 祥祥 涉渉 燒焼 奬奨 條条 狀状 乘乗 '
+    '淨浄 剩剰 疊畳 孃嬢 讓譲 釀醸 神神 眞真 寢寝 愼慎 盡尽 粹粋 醉酔 穗穂 隨随 髓髄 '
+    '樞枢 數数 瀨瀬 聲声 齊斉 靜静 攝摂 節節 專専 戰戦 淺浅 潛潜 纖繊 踐践 錢銭 禪禅 '
+    '祖祖 雙双 壯壮 爭争 莊荘 搜捜 插挿 巢巣 曾曽 瘦痩 裝装 僧僧 層層 總総 騷騒 增増 '
+    '憎憎 藏蔵 贈贈 臟臓 卽即 屬属 續続 墮堕 對対 體体 帶帯 滯滞 臺台 瀧滝 擇択 澤沢 '
+    '擔担 膽胆 團団 彈弾 斷断 晝昼 蟲虫 鑄鋳 廳庁 徵徴 聽聴 懲懲 鎭鎮 轉転 傳伝 都都 '
+    '嶋島 燈灯 盜盗 稻稲 德徳 突突 屆届 難難 貳弐 惱悩 腦脳 霸覇 拜拝 廢廃 賣売 梅梅 '
+    '麥麦 發発 髮髪 拔抜 繁繁 晚晩 蠻蛮 卑卑 祕秘 碑碑 濱浜 賓賓 頻頻 敏敏 甁瓶 侮侮 '
+    '福福 拂払 佛仏 倂併 竝並 塀塀 餠餅 邊辺 變変 辨弁 瓣弁 辯弁 舖舗 步歩 穗穂 寶宝 '
+    '萠萌 褒褒 豐豊 墨墨 沒没 飜翻 每毎 萬万 滿満 免免 麵麺 默黙 彌弥 譯訳 藥薬 與与 '
+    '豫予 餘余 譽誉 搖揺 樣様 謠謡 來来 賴頼 亂乱 覽覧 欄欄 龍竜 虜虜 兩両 獵猟 綠緑 '
+    '淚涙 壘塁 類類 禮礼 勵励 戾戻 靈霊 隸隷 齡齢 曆暦 歷歴 戀恋 爐炉 勞労 廊廊 朗朗 '
+    '樓楼 郞郎 錄録 灣湾 恒恒 鹽塩 奧奥 橫横 歐欧 毆殴 溫温 穩穏 假仮 價価 禍禍 悔悔 '
+    '海海 壞壊 懷懐 慨慨 槪概 擴拡 殼殻 覺覚 渴渇 喝喝 褐褐 勸勧 卷巻 寬寛 歡歓 漢漢 '
+    '碍礙 內内 兔兎 鬭闘 稅税 說説 脫脱 閱閲 銳鋭 蛻蛻 靑青 静静 淸清 '
+    '絕絶 歲歳 尙尚 緣縁 頰頬 吳呉 冐冒 强強 决決 况況 册冊 姊姉 醬醤 劒剣 廐厩 敎教 敍叙 麪麺 '
+    '渚渚 賴頼 瀨瀬 攜携 攝摂 靈霊 壞壊 懷懐 竊窃 纔纔 蓋蓋 盖蓋 衞衛 衆衆 眾衆 黨党 效効'
+)
+TR = {}
+for _p in KYU.split():
+    if len(_p) == 2 and _p[0] != _p[1]:
+        TR[ord(_p[0])] = _p[1]
+TR.update({ord('ゐ'): 'い', ord('ゑ'): 'え', ord('ヰ'): 'い', ord('ヱ'): 'え'})
+for _c in range(ord('ァ'), ord('ヶ') + 1):
+    TR[_c] = chr(_c - 0x60) if _c - 0x60 >= ord('ぁ') else chr(_c)
+TR[ord('ヵ')] = 'か'; TR[ord('ヶ')] = 'け'
+WS = re.compile(r'\s+')
+HEAD = re.compile(r'^#{1,6}\s+(.*)')
+FRAME = re.compile(r'^#{1,6}\s*コマ0*(\d+)')
+
+
+def norm(s):
+    return WS.sub('', unicodedata.normalize('NFKC', s)).translate(TR)
+
+
+# ---------- book folder ----------
+
+def find_root(start):
+    p = Path(start).resolve()
+    for d in (p, *p.parents):
+        if (d / 'shosei.toml').is_file():
+            return d
+    return None
+
+
+def read_lang(root):
+    try:
+        import tomllib
+        with open(root / 'shosei.toml', 'rb') as f:
+            lang = tomllib.load(f).get('lang', 'en')
+    except Exception:
+        lang = 'en'
+    return lang if lang in MSG else 'en'
+
+
+def sources(root, m=None):
+    """[(key, path, scope)]. The files are the registry: no list to keep in sync.
+    library/full/<key>.txt          whole books           scope full
+    library/survey/**/sources/*     AI collection         scope full / partial / snippet (<key>.hits)
+    library/clippings.txt           pasted excerpts       key clip
+    """
+    lib, out, seen = root / 'library', [], {}
+
+    def add(key, path, scope):
+        k, i = key, 2
+        while k in seen:
+            k = f'{key}~{i}'; i += 1
+        if k != key and m:
+            print(m['dup'].format(k=key, p=path.relative_to(root), k2=k), file=sys.stderr)
+        seen[k] = 1
+        out.append((k, path, scope))
+
+    full = lib / 'full'
+    if full.is_dir():
+        for p in sorted(full.iterdir()):
+            if p.is_file() and p.suffix in EXTS:
+                add(p.stem, p, 'full')
+    survey = lib / 'survey'
+    if survey.is_dir():
+        for p in sorted(survey.rglob('*')):
+            if not (p.is_file() and p.suffix in EXTS and p.parent.name == 'sources'):  # skips caches below sources/
+                continue
+            stem = p.stem
+            if stem.endswith('.hits'):  # seidoku: full-text-search snippets only. Keeps its own key
+                add(stem, p, 'snippet')  # because the fetched frames of the same book sit beside it
+            else:
+                with open(p, encoding='utf-8', errors='replace') as f:
+                    head = f.read(600)
+                add(stem, p, 'partial' if '取ったコマ' in head else 'full')
+    clip = lib / 'clippings.txt'
+    if clip.is_file() and clip.stat().st_size:
+        add('clip', clip, 'clip')
+    return out
+
+
+class Doc:
+    def __init__(self, key, path, scope, root):
+        self.key, self.path, self.scope = key, path, scope
+        self.rel = path.relative_to(root)
+        self.lines = path.read_text(encoding='utf-8', errors='replace').split('\n')
+        parts, self.starts, pos = [], [], 0
+        self.heads = []  # (line, heading text)
+        for i, l in enumerate(self.lines, 1):
+            n = norm(l)
+            self.starts.append(pos)
+            parts.append(n)
+            pos += len(n)
+            h = HEAD.match(l)
+            if h:
+                self.heads.append((i, h.group(1).split(' http')[0].strip()[:60]))
+        self.t = ''.join(parts)
+
+    def line_of(self, off):
+        return bisect.bisect_right(self.starts, off)  # 1-based
+
+    def where(self, ln):
+        i = bisect.bisect_right([h[0] for h in self.heads], ln) - 1
+        return self.heads[i][1] if i >= 0 else ''
+
+    def frame_line(self, n):
+        for i, l in enumerate(self.lines, 1):
+            f = FRAME.match(l)
+            if f and int(f.group(1)) == n:
+                return i
+        return None
+
+
+# ---------- find ----------
+
+def text_pat(q):
+    # 〓 in the text matches any character of the query
+    return ''.join('.' if c == '〓' else '(?:%s|〓)' % re.escape(c) for c in norm(q))
+
+
+def valid(mt, strict):
+    k = mt.group(0).count('〓')
+    return k == 0 if strict else k <= len(mt.group(0)) // 4
+
+
+def hits_exact(d, qs, win, strict):
+    first = re.compile(text_pat(qs[0]))
+    rest = [re.compile(text_pat(q)) for q in qs[1:]]
+    for mt in first.finditer(d.t):
+        if not valid(mt, strict):
+            continue
+        a, b = mt.start(), mt.end()
+        if rest:
+            lo, hi = max(0, a - win), min(len(d.t), b + win)
+            seg = d.t[lo:hi]
+            ok = [next((o for o in r.finditer(seg) if valid(o, strict)), None) for r in rest]
+            if not all(ok):
+                continue
+            span = [a, b] + [lo + o.start() for o in ok] + [lo + o.end() for o in ok]
+            a, b = min(span), max(span)
+        yield a, b, 1.0
+
+
+def hits_fuzzy(d, q, thr=0.5):
+    nq = norm(q)
+    grams = [(nq[i:i + 2], i) for i in range(len(nq) - 1)]
+    if not grams:
+        return
+    votes = {}
+    for g, j in grams:
+        p = d.t.find(g)
+        while p != -1:
+            b = (p - j) // 4
+            votes[b] = votes.get(b, 0) + 1
+            p = d.t.find(g, p + 1)
+    need = max(2, int(len(grams) * thr))
+    used = set()
+    for v, b in sorted(((v, b) for b, v in votes.items() if v >= need), reverse=True):
+        if any(abs(b - u) <= len(nq) // 4 + 2 for u in used):
+            continue
+        used.add(b)
+        a = max(0, b * 4)
+        yield a, a + len(nq) + 4, v / len(grams)
+
+
+def show(d, a, b, score, ctx, m):
+    l1, l2 = d.line_of(a), d.line_of(max(a, b - 1))
+    w = d.where(l1)
+    rng = f'{l1}-{l2}' if l2 != l1 else f'{l1}'
+    sc = '' if score >= 1 else ' ~%.2f' % score
+    print(f'[{d.key}:{rng} {m["scope"][d.scope]}{" §" + w if w else ""}{sc}]')
+    print('  ' + d.t[max(0, a - ctx):a] + '【' + d.t[a:b] + '】' + d.t[b:b + ctx])
+
+
+def cmd_at(arg, n, srcs, root, m):
+    key, _, loc = arg[1:].partition(':')
+    hit = [s for s in srcs if s[0] == key]
+    if not hit:
+        sys.exit(m['nokey'].format(k=key))
+    d = Doc(*hit[0], root)
+    if loc[:1] in ('f', 'F'):
+        ln = d.frame_line(int(loc[1:]))
+        if ln is None:
+            sys.exit(m['noframe'].format(k=key, n=loc[1:]))
+    else:
+        ln = int(loc or 1)
+    print(f'# {d.key} {m["scope"][d.scope]} {d.rel} §{d.where(ln)}')
+    for i in range(ln, min(len(d.lines), ln + n - 1) + 1):
+        print(f'{i}\t{d.lines[i - 1]}')
+
+
+def cmd_find(a, root, m):
+    srcs = sources(root, m)
+    if not a.terms:
+        print(__doc__); return
+    if a.terms[0].startswith('@'):
+        return cmd_at(a.terms[0], a.A, srcs, root, m)
+    if a.s:
+        want = a.s.split(',')
+        bad = [k for k in want if k not in [s[0] for s in srcs]]
+        if bad:
+            sys.exit(m['nokey'].format(k=','.join(bad)))
+        srcs = [s for s in srcs if s[0] in want]
+    if not srcs:
+        print(m['nosrc']); return
+    count = 0
+    for s in srcs:
+        d = Doc(*s, root)
+        if a.r:
+            it = ((x.start(), x.end(), 1.0) for x in re.finditer(a.terms[0], d.t))
+        elif a.z:
+            it = hits_fuzzy(d, a.terms[0])
+        else:
+            it = hits_exact(d, a.terms, a.w, a.x)
+        for h in it:
+            show(d, *h, a.c, m)
+            count += 1
+            if count >= a.n:
+                print(m['cut'].format(n=a.n)); return
+    if count == 0:
+        print(m['zero'])
+    part = sum(1 for s in srcs if s[2] in ('partial', 'snippet'))
+    if part:
+        print(m['partial_note'].format(n=part))
+
+
+def cmd_list(a, root, m):
+    srcs = sources(root, m)
+    if not srcs:
+        print(m['nosrc']); return
+    for key, path, scope in srcs:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            n = sum(1 for _ in f)
+        print(f'{key}\t{m["scope"][scope]}\t{n}\t{path.relative_to(root)}')
+
+
+# ---------- init ----------
+
+def cmd_init(a):
+    lang = a.lang
+    m = MSG[lang]
+    d = Path(a.dir).expanduser().resolve()
+    tpl = HERE / 'templates' / lang
+    subs = {'{{title}}': a.title or d.name, '{{subject}}': ', '.join(a.subject) or '—',
+            '{{subject_toml}}': ', '.join('"%s"' % s.replace('"', '\\"') for s in a.subject),
+            '{{lang}}': lang, '{{date}}': datetime.date.today().isoformat()}
+    d.mkdir(parents=True, exist_ok=True)
+    for src in sorted(tpl.rglob('*')):
+        rel = src.relative_to(tpl)
+        name = rel.name
+        if name == 'gitignore':
+            rel = rel.with_name('.gitignore')
+        dst = d / rel
+        if src.is_dir():
+            dst.mkdir(parents=True, exist_ok=True)
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if name == '.gitkeep':
+            continue  # only there to keep empty template folders in git
+        if dst.exists():
+            print(f'  {m["exists"]}: {rel}')
+            continue
+        text = src.read_text(encoding='utf-8')
+        for k, v in subs.items():
+            text = text.replace(k, v)
+        dst.write_text(text, encoding='utf-8')
+        print(f'  {m["made"]}: {rel}')
+    if not a.no_git:
+        inside = subprocess.run(['git', '-C', str(d), 'rev-parse', '--is-inside-work-tree'],
+                                capture_output=True, text=True)
+        if inside.returncode != 0:
+            subprocess.run(['git', '-C', str(d), 'init', '-q'], check=False)
+    print(m['done'].format(d=d))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog='shosei', description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('-C', metavar='DIR', default='.', help='book folder (default: search upward from here)')
+    sub = ap.add_subparsers(dest='cmd')
+    p = sub.add_parser('init', help='make a book folder')
+    p.add_argument('dir')
+    p.add_argument('--title', default='')
+    p.add_argument('--subject', nargs='*', default=[], help='people, places, keywords')
+    p.add_argument('--lang', choices=sorted(MSG), default='en', help='language of templates and messages')
+    p.add_argument('--no-git', action='store_true')
+    p = sub.add_parser('find', help='search all sources')
+    p.add_argument('terms', nargs='*')
+    p.add_argument('-x', action='store_true', help='do not let 〓 in the text match')
+    p.add_argument('-z', action='store_true', help='fuzzy')
+    p.add_argument('-r', action='store_true', help='regex')
+    p.add_argument('-s', metavar='KEYS', help='limit to these keys (comma separated)')
+    p.add_argument('-c', type=int, default=120, help='context chars (default 120)')
+    p.add_argument('-n', type=int, default=30, help='max hits (default 30)')
+    p.add_argument('-w', type=int, default=300, help='AND window in chars (default 300)')
+    p.add_argument('-A', type=int, default=25, help='lines to show for @KEY:LINE (default 25)')
+    sub.add_parser('list', help='list sources')
+    a = ap.parse_args()
+    if a.cmd == 'init':
+        return cmd_init(a)
+    if a.cmd is None:
+        ap.print_help(); return
+    root = find_root(a.C)
+    if root is None:
+        sys.exit(MSG['en']['noroot'] + '\n' + MSG['ja']['noroot'])
+    m = MSG[read_lang(root)]
+    {'find': cmd_find, 'list': cmd_list}[a.cmd](a, root, m)
+
+
+if __name__ == '__main__':
+    main()
