@@ -56,6 +56,17 @@ shosei find @1909-798787:f154  # from frame 154 of a partly fetched book
 
 Search ignores the difference between old and new character forms, katakana and hiragana, and line breaks. Each hit says whether the source is held in full, in part, or as snippets only, because "no hit" means something different in each case.
 
+## From Emacs (extra)
+
+`M-x shosei-init` in `shosei.el` asks for the folder, language, working title and subjects, runs `shosei init`, and opens the new folder in dired. Enter subjects one at a time; an empty RET ends the list. The `shosei` script must be on your PATH.
+
+```elisp
+(use-package shosei
+  :ensure (shosei :url "https://github.com/ichibeikatura/shosei")
+  :commands (shosei-init)
+  :custom (shosei-default-directory "~/Documents/"))  ; where the folder prompt starts
+```
+
 ## MITATE
 
 One Japanese word is kept as a term. *Mitate* (見立て) is the writer's own reading of the subject: a judgment formed from the sources and said in conversation, which may become a claim of the book. It is wider than a hypothesis; it can be a hunch, a comparison, or a way of seeing a person. `notes/MITATE.md` is where these are kept. The agent reads it before thinking, never deletes from it, and writes what the sources say underneath each line. The writer decides.

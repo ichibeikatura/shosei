@@ -56,6 +56,17 @@ shosei find @1909-798787:f154  # 部分で取った本のコマ 154 から
 
 検索は旧字と新字、カタカナとひらがな、改行の違いを無視します。当たりごとに、その資料を丸ごと持っているか、部分か、抜粋だけかが出ます。「当たらない」の意味が範囲で変わるからです。
 
+## Emacs から（おまけ）
+
+`shosei.el` の `M-x shosei-init` は、フォルダ・言語・仮題・主題を順に聞いて `shosei init` を走らせ、できたフォルダを dired で開きます。主題は1つずつ入れ、空のまま RET で終わります。本体の `shosei` が PATH にあることが前提です。
+
+```elisp
+(use-package shosei
+  :ensure (shosei :url "https://github.com/ichibeikatura/shosei")
+  :commands (shosei-init)
+  :custom (shosei-default-directory "~/Documents/"))  ; フォルダを聞くときの起点
+```
+
 ## 見立て（MITATE）
 
 名前は英語にしましたが、`MITATE` だけは日本語のまま用語として残しています。見立ては、書き手が資料を読んだうえで会話の中で示した見方で、本の主張の候補です。エージェントは考える前に `notes/MITATE.md` を読み、消さずに、資料がどう言っているかを各行の下に書き添えます。どうするかは書き手が決めます。
