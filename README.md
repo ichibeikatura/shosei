@@ -73,6 +73,6 @@ One Japanese word is kept as a term. *Mitate* (見立て) is the writer's own re
 
 ## Scope
 
-shosei stops at the manuscript. Publishing (EPUB, cover) is done elsewhere. Collection is done by the agent's own skills and by your own OCR; shosei only gives their output a place and one search.
+shosei stops at the manuscript. Publishing (EPUB, cover) is done elsewhere. Collection is done by the agent's own skills and by OCR with `triple_ocr.py` (the agent runs it after you say OK, since it is paid); shosei only gives their output a place and one search.
 
 The design notes and the history of how this tool came about are in `docs/report.md` (Japanese).

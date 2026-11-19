@@ -29,7 +29,9 @@ Sources and notes live only in the places below. Write every path relative to th
 3. If the book has an editor's commentary and notes, read them through first.
 4. Check the timeline and the MITATE against it and write down disagreements: with ※ in the timeline, with "→ sources say" under a MITATE line.
 5. If the AI already holds part of the same book (`library/survey/`), write "replaced by the full text (key)" in that row of the ledger. Do not delete the partial file.
-6. The AI does not start tools that cost money or use a quota (OCR, paid APIs). It only receives output the user produced.
+6. When the user hands over page images or a PDF of a book, the AI runs the OCR with `triple_ocr.py --dir <book folder>` (`--pages 10-25` for part of it). It uses Google Cloud Vision (paid) and the agy quota, so before running it, name the folder and the number of frames (pages for a PDF) and get the user's OK. It takes long; run it in the background. Take the output (`honmon.txt`, `honmon_p10-25.txt` with `--pages`, `<PDF name>.txt` for a PDF) in by step 1. In the ledger, the script is "new forms (converted by triple_ocr)".
+   - If it stops because the agy quota ran out, tell the user when it resets and wait. Running the same command again resumes where it stopped.
+   - Other tools that cost money or use a quota (paid APIs, seidoku's paid OCR) are started only on the user's signal.
 7. Before taking a source in, say in one line which statements in the manuscript it is likely to change.
 
 ## Searching
