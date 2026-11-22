@@ -1,0 +1,1 @@
+Finish the novel. The manuscript is `manuscript.md` (the user writes it). Research here is for period accuracy.

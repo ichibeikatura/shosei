@@ -9,7 +9,7 @@
 ;; shosei 本体（同じリポジトリの Python スクリプト）のおまけ。
 ;; 本体が PATH の通った場所に置いてあることが前提。
 ;;
-;; M-x shosei-init で、本のフォルダ・言語・仮題・主題を順に聞いて
+;; M-x shosei-init で、本のフォルダ・言語・原稿の種類・仮題・主題を順に聞いて
 ;; `shosei init' を走らせ、できたフォルダを dired で開く。
 ;; フォルダが無ければ shosei init が作る。すでにあるファイルは上書きしない。
 ;; 主題は1つずつ聞き、空のまま RET で終わり。
@@ -43,23 +43,28 @@
           (push s subjects))))
     (nreverse subjects)))
 
+(defconst shosei-kinds '("essay" "biography" "paper" "novel")
+  "shosei init --kind に渡せる原稿の種類。")
+
 ;;;###autoload
-(defun shosei-init (dir lang title subjects)
+(defun shosei-init (dir lang kind title subjects)
   "DIR に本のフォルダを作り（shosei init）、dired で開く.
-LANG は \"ja\" か \"en\"。TITLE は仮題、SUBJECTS は主題の文字列のリスト。"
+LANG は \"ja\" か \"en\"。KIND は原稿の種類（`shosei-kinds' のどれか）。
+TITLE は仮題、SUBJECTS は主題の文字列のリスト。"
   (interactive
    (let* ((dir (read-directory-name "本のフォルダ（無ければ作る）: "
                                     shosei-default-directory nil nil))
           (lang (completing-read "言語: " '("ja" "en") nil t nil nil "ja"))
+          (kind (completing-read "原稿の種類: " shosei-kinds nil t nil nil "essay"))
           (title (read-string (format "仮題（既定 %s）: "
                                       (file-name-nondirectory
                                        (directory-file-name dir)))))
           (subjects (shosei--read-subjects)))
-     (list dir lang title subjects)))
+     (list dir lang kind title subjects)))
   (let* ((dir (directory-file-name (expand-file-name dir)))
          (prog (or (executable-find shosei-program)
                    (user-error "shosei が見つかりません: %s" shosei-program)))
-         (args (append (list "init" dir "--lang" lang)
+         (args (append (list "init" dir "--lang" lang "--kind" kind)
                        (unless (string-empty-p title) (list "--title" title))
                        (when subjects (cons "--subject" subjects))))
          (buf (get-buffer-create "*shosei init*")))

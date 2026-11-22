@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """shosei — a workbench for writing a book from Japanese sources with an AI.
 
-  shosei init DIR [--title T] [--subject S ...] [--lang en|ja] [--no-git]
+  shosei init DIR [--title T] [--subject S ...] [--kind K] [--lang en|ja] [--no-git]
+                                  K: essay (default) / biography / paper / novel
   shosei list                     sources found under library/ (key, scope, lines)
   shosei find TERM [TERM2 ...]    all terms within a window (default 300 chars)
   shosei find -z TERM             fuzzy (bigram vote; for OCR damage, old kana)
@@ -20,6 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 EXTS = ('.txt', '.md')
+KINDS = ('essay', 'biography', 'paper', 'novel')
 
 MSG = {
     'en': {
@@ -327,17 +329,11 @@ def cmd_list(a, root, m):
 
 # ---------- init ----------
 
-def cmd_init(a):
-    lang = a.lang
-    m = MSG[lang]
-    d = Path(a.dir).expanduser().resolve()
-    tpl = HERE / 'templates' / lang
-    subs = {'{{title}}': a.title or d.name, '{{subject}}': ', '.join(a.subject) or '—',
-            '{{subject_toml}}': ', '.join('"%s"' % s.replace('"', '\\"') for s in a.subject),
-            '{{lang}}': lang, '{{date}}': datetime.date.today().isoformat()}
-    d.mkdir(parents=True, exist_ok=True)
+def copy_tree(tpl, d, subs, m, skip=()):
     for src in sorted(tpl.rglob('*')):
         rel = src.relative_to(tpl)
+        if rel.parts[0] in skip:
+            continue
         name = rel.name
         if name == 'gitignore':
             rel = rel.with_name('.gitignore')
@@ -356,6 +352,25 @@ def cmd_init(a):
             text = text.replace(k, v)
         dst.write_text(text, encoding='utf-8')
         print(f'  {m["made"]}: {rel}')
+
+
+def cmd_init(a):
+    lang = a.lang
+    m = MSG[lang]
+    d = Path(a.dir).expanduser().resolve()
+    tpl = HERE / 'templates' / lang
+    kd = tpl / 'kinds' / a.kind
+    # kind parts first: they may contain the other placeholders
+    subs = {'{{kind_rules}}': (kd / 'rules.md').read_text(encoding='utf-8').strip(),
+            '{{goal}}': (kd / 'goal.txt').read_text(encoding='utf-8').strip(),
+            '{{kind}}': a.kind,
+            '{{title}}': a.title or d.name, '{{subject}}': ', '.join(a.subject) or '—',
+            '{{subject_toml}}': ', '.join('"%s"' % s.replace('"', '\\"') for s in a.subject),
+            '{{lang}}': lang, '{{date}}': datetime.date.today().isoformat()}
+    d.mkdir(parents=True, exist_ok=True)
+    copy_tree(tpl, d, subs, m, skip=('kinds',))
+    if (kd / 'files').is_dir():
+        copy_tree(kd / 'files', d, subs, m)
     if not a.no_git:
         inside = subprocess.run(['git', '-C', str(d), 'rev-parse', '--is-inside-work-tree'],
                                 capture_output=True, text=True)
@@ -373,6 +388,7 @@ def main():
     p.add_argument('dir')
     p.add_argument('--title', default='')
     p.add_argument('--subject', nargs='*', default=[], help='people, places, keywords')
+    p.add_argument('--kind', choices=KINDS, default='essay', help='kind of manuscript; sets the rules in CLAUDE.md')
     p.add_argument('--lang', choices=sorted(MSG), default='en', help='language of templates and messages')
     p.add_argument('--no-git', action='store_true')
     p = sub.add_parser('find', help='search all sources')

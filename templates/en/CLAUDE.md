@@ -3,7 +3,7 @@
 This file holds working rules only. Facts found in research do not go here (they go in `notes/`).
 
 ## Goal
-- Publish the book. The manuscript is `manuscript.md` (the user writes it). Research exists for the manuscript.
+- {{goal}}
 - Subject: {{subject}}
 - The user writes the text. The AI's job is to pull material out of the sources and hand it over.
 - The sources are in Japanese. Quote them in Japanese as printed; translate only when asked, and keep the original next to the translation.
@@ -71,11 +71,12 @@ For a date, an age, a post, a sum of money or a name, skip the steps below and a
 - Do one full check when a chapter is finished. Do not keep correcting small things along the way.
 
 ## Rules of reading
-- Weight of sources: the subject's own records at the time > the subject's later recollections > tributes by admirers > secondary literature.
 - Say whose words they are (the subject / the editor's commentary and notes / an admirer's recollection). Never quote an editor's note as the subject's words.
 - When sources disagree, show them side by side. Do not rule on which is right; say how strong each basis is.
 - Do not read a source text from start to end. Find the lines by search and read around them.
-- Do not lean toward the plot of the standard biography or its edifying stories.
+- Weigh sources as the "Kind of manuscript" section below says.
+
+{{kind_rules}}
 
 ## What not to make
 - Summaries, explainers, readable pages and HTML are made only when the user names where to put them.

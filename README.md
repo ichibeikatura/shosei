@@ -6,6 +6,8 @@ A workbench for writing a book from Japanese sources together with an AI agent.
 
 `shosei init` makes a book folder with fixed places for sources and notes, and a `CLAUDE.md` that tells the agent how to work in it. You and the agent put sources in those places; `shosei find` searches all of them at once. The user writes the book. The agent finds, quotes and checks.
 
+The writer reads every source they collect and understands it. They do not need to remember it. shosei is a tool for recalling what was read: finding again where something was and what exactly it said is the work of shosei and the agent. It is not a substitute for reading the sources.
+
 It is for people who work with Japanese-language sources (books from the National Diet Library Digital Collections, OCR text, web articles), including people whose first language is not Japanese. Sources in other languages are out of scope.
 
 ## Install
@@ -20,11 +22,11 @@ ln -s "$PWD/shosei/shosei" ~/.local/bin/shosei   # any directory on your PATH
 ## Use
 
 ```sh
-shosei init mybook --title "Working title" --subject "山本滝之助" "千年村"
+shosei init mybook --kind essay --title "Working title" --subject "山本滝之助" "千年村"
 cd mybook
 ```
 
-Add `--lang ja` for Japanese templates and messages.
+Add `--lang ja` for Japanese templates and messages. `--kind` is the kind of manuscript; it changes the rules in `CLAUDE.md` (see "Kinds of manuscript" below).
 
 ```
 mybook/
@@ -56,9 +58,24 @@ shosei find @1909-798787:f154  # from frame 154 of a partly fetched book
 
 Search ignores the difference between old and new character forms, katakana and hiragana, and line breaks. Each hit says whether the source is held in full, in part, or as snippets only, because "no hit" means something different in each case.
 
+## Kinds of manuscript
+
+The stance above (a tool for recalling) is the same for every kind. What changes is how sources are weighed and what the agent watches for.
+
+| kind | for | how the rules differ |
+|---|---|---|
+| `essay` (default) | essays and critical portraits built on sources | the subject's own records of the time weigh most; do not lean toward the standard biography or edifying stories |
+| `biography` | biographies | as essay, plus: the timeline is the backbone, admirers' anecdotes are checked against records of the time, keep people to compare with |
+| `paper` | academic papers | prior research is kept apart in `notes/PRIOR.md`, as what the claims position against; source comments carry full bibliography |
+| `novel` | research for historical fiction | the agent checks period accuracy; differences from history are reported, not treated as errors |
+
+The kind is kept in `shosei.toml`, but its rules are written into `CLAUDE.md` at `init`. To change the kind later, rewrite the "Kind of manuscript" section of `CLAUDE.md`.
+
+`novel` is for research. `shosei find` does not search the manuscript; check characters and settings for consistency by grepping it.
+
 ## From Emacs (extra)
 
-`M-x shosei-init` in `shosei.el` asks for the folder, language, working title and subjects, runs `shosei init`, and opens the new folder in dired. Enter subjects one at a time; an empty RET ends the list. The `shosei` script must be on your PATH.
+`M-x shosei-init` in `shosei.el` asks for the folder, language, kind of manuscript, working title and subjects, runs `shosei init`, and opens the new folder in dired. Enter subjects one at a time; an empty RET ends the list. The `shosei` script must be on your PATH.
 
 ```elisp
 (use-package shosei

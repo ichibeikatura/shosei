@@ -1,5 +1,5 @@
 # shosei の本のフォルダ。このファイルがある場所が本の根になる。
 title   = "{{title}}"
 subject = [{{subject_toml}}]   # 人名・地名・キーワード。収集の最初の問いに使う
-kind    = "essay"              # 原稿の種類（essay / biography / paper など。作法の精度の線に関わる）
+kind    = "{{kind}}"             # 原稿の種類（essay / biography / paper / novel）。init --kind で決まり、CLAUDE.md の作法が変わる。ここを書き換えても CLAUDE.md は変わらない
 lang    = "{{lang}}"                 # shosei の文言の言語（en / ja）

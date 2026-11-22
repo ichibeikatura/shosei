@@ -1,0 +1,1 @@
+Publish the biography. The manuscript is `manuscript.md` (the user writes it). Research exists for the manuscript.
