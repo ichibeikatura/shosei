@@ -90,7 +90,7 @@ The kind is kept in `shosei.toml`, but its rules are written into `CLAUDE.md` at
 
 ## MITATE
 
-One Japanese word is kept as a term. *Mitate* (見立て) is the writer's own reading of the subject: a judgment formed from the sources and said in conversation, which may become a claim of the book. It is wider than a hypothesis; it can be a hunch, a comparison, or a way of seeing a person. `notes/MITATE.md` is where these are kept. The agent reads it before thinking, never deletes from it, and writes what the sources say underneath each line. The writer decides.
+One Japanese word is kept as a term. *Mitate* (見立て) is the writer's own reading of the subject: a judgment formed from the sources and said in conversation, which may become a claim of the book. It is wider than a hypothesis; it can be a hunch, a comparison, or a way of seeing a person. `notes/MITATE.md` is where these are kept. The agent never deletes from it and writes what the sources say underneath each line, starting with `→`. The writer's own additions start with `+`, so the start of a line tells whose words it is. Before thinking, the agent reads only the MITATE and the writer's additions; the source notes grow long, so it reads them only for the MITATE a question touches. The writer decides.
 
 ## Scope
 

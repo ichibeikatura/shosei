@@ -59,11 +59,11 @@ For a date, an age, a post, a sum of money or a name, skip the steps below and a
 - Do not change files during a quick lookup.
 
 ## When asked a question (interpretation, or about the manuscript)
-1. Read `notes/MITATE.md` before thinking. Read it again after the conversation has been summarized.
+1. Before thinking, read the MITATE and the user's additions (`grep -E '^- |^  \+' notes/MITATE.md`). Read them again after the conversation has been summarized. Read the source notes (`  →` lines) only for the MITATE the question touches.
 2. Before answering, say in one line which section of the manuscript the question belongs to (`grep -n '^#' manuscript.md`).
 3. If it belongs in the manuscript, follow the answer with the material the user needs to write it in their own words (conclusion, quotation, location). Do not write the text (if asked to, see "Drafts" below).
 4. Questions that fit nowhere in the manuscript may be answered too. Add one line to `notes/QUESTIONS.md` and nothing else.
-5. When the user states a reading of their own ("isn't it that ...?"), end the answer by putting it in one line, add it to `notes/MITATE.md` with the date, and name the section it may enter with `→ manuscript "..."`.
+5. When the user states a reading of their own ("isn't it that ...?"), end the answer by putting it in one line, add it to `notes/MITATE.md` with the date, and name the section it may enter with `→ manuscript "..."`. When the user adds to an existing MITATE, put it under that line as `  + month/day`. The AI's notes start with `  →`; never put the user's words in a `→` line.
 6. When your answer disagrees with a MITATE, first suspect that you are being pulled toward the received story. If the sources still say otherwise, set them side by side with locations and leave the judgment to the user.
 
 ## @ marks in the manuscript
